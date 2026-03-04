@@ -44,6 +44,11 @@ def wkde2d(x, y, w, adjust=1, n=100, lims=None):
         
     if not (np.all(np.isfinite(x)) and np.all(np.isfinite(y))):
         raise ValueError("missing or infinite values in the data are not allowed")
+    
+    # Check for zero or negative sum of weights
+    w_sum = np.sum(w)
+    if w_sum <= 0:
+        raise ValueError("sum of weights must be positive")
         
     if lims is None:
         lims = [np.min(x), np.max(x), np.min(y), np.max(y)]
@@ -63,6 +68,17 @@ def wkde2d(x, y, w, adjust=1, n=100, lims=None):
         iqr = q75 - q25
         # Use smaller of std and IQR/1.349 as measure of spread
         sig = min(sigma, iqr/1.349) if iqr > 0 else sigma
+        
+        # Handle case where all values are identical
+        if sig == 0 or not np.isfinite(sig):
+            # Use a small default bandwidth based on data range
+            data_range = np.max(data) - np.min(data)
+            if data_range > 0:
+                sig = data_range / 10
+            else:
+                # All points are identical, use a small default
+                sig = 1.0
+        
         # Silverman's rule of thumb
         return sig * (4.0 / (3 * n)) ** (1/5)
     
@@ -82,6 +98,7 @@ def wkde2d(x, y, w, adjust=1, n=100, lims=None):
     w_matrix = np.tile(w, (n, 1))
     
     # Compute density using Gaussian kernel
+    # R: tcrossprod(dnorm(ax) * w, dnorm(ay) * w) = (dnorm(ax) * w) %*% t(dnorm(ay) * w)
     z = np.dot(norm.pdf(ax) * w_matrix, (norm.pdf(ay) * w_matrix).T) / (np.sum(w) * h[0] * h[1])
     
     return {'x': gx, 'y': gy, 'z': z}
@@ -152,6 +169,11 @@ def calculate_density(w, x, method='wkde', adjust=1, map=True):
     w = np.asarray(w)
     x = np.asarray(x)
     
+    # Check for zero or negative sum of weights
+    w_sum = np.sum(w)
+    if w_sum <= 0:
+        raise ValueError("sum of weights must be positive")
+    
     # Ensure x is 2D
     if x.ndim == 1:
         x = x.reshape(-1, 1)
@@ -167,7 +189,7 @@ def calculate_density(w, x, method='wkde', adjust=1, map=True):
         dens = wkde2d(
             x=x_coords,
             y=y_coords,
-            w=w / np.sum(w) * len(w),
+            w=w / w_sum * len(w),
             adjust=adjust
         )
     else:
